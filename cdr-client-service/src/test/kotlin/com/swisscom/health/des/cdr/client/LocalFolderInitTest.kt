@@ -23,13 +23,13 @@ internal class LocalFolderInitTest {
     private lateinit var tempDir: Path
 
     @Test
-    fun `blank local folder in default template is set to inbound next to the config file`() {
+    fun `blank local folder in default template is set to inflight next to the config file`() {
         val configFile = tempDir.resolve("application-customer.yaml")
         Files.copy(Path.of("conf/default-application-customer.yaml"), configFile)
 
         LocalFolderInit.initLocalFolder(configFile, stateDirectory = null)
 
-        val expected = tempDir.resolve(LocalFolderInit.INBOUND_DIR_NAME).toAbsolutePath()
+        val expected = tempDir.resolve(LocalFolderInit.INFLIGHT_DIR_NAME).toAbsolutePath()
         assertTrue(expected.isDirectory())
         assertEquals(expected.toString(), configFile.property("client.local-folder"))
         assertEquals("1.3", configFile.property("version"))
@@ -42,7 +42,7 @@ internal class LocalFolderInitTest {
 
         LocalFolderInit.initLocalFolder(configFile, stateDirectory = null)
 
-        assertEquals(tempDir.resolve(LocalFolderInit.INBOUND_DIR_NAME).toAbsolutePath().toString(), configFile.property("client.local-folder"))
+        assertEquals(tempDir.resolve(LocalFolderInit.INFLIGHT_DIR_NAME).toAbsolutePath().toString(), configFile.property("client.local-folder"))
     }
 
     @Test
@@ -53,19 +53,19 @@ internal class LocalFolderInitTest {
         LocalFolderInit.initLocalFolder(configFile, stateDirectory = null)
 
         assertEquals(content, configFile.readText())
-        assertFalse(tempDir.resolve(LocalFolderInit.INBOUND_DIR_NAME).isDirectory())
+        assertFalse(tempDir.resolve(LocalFolderInit.INFLIGHT_DIR_NAME).isDirectory())
     }
 
     @Test
-    fun `inbound is placed next to a conf directory`() {
+    fun `inflight is placed next to a conf directory`() {
         val confDir = tempDir.resolve("conf").createDirectory()
         val configFile = confDir.resolve("application-customer.yaml").apply { writeText("client:\n  local-folder: \"\"\n") }
 
         LocalFolderInit.initLocalFolder(configFile, stateDirectory = null)
 
-        val expected = tempDir.resolve(LocalFolderInit.INBOUND_DIR_NAME).toAbsolutePath()
+        val expected = tempDir.resolve(LocalFolderInit.INFLIGHT_DIR_NAME).toAbsolutePath()
         assertTrue(expected.isDirectory())
-        assertFalse(confDir.resolve(LocalFolderInit.INBOUND_DIR_NAME).isDirectory())
+        assertFalse(confDir.resolve(LocalFolderInit.INFLIGHT_DIR_NAME).isDirectory())
         assertEquals(expected.toString(), configFile.property("client.local-folder"))
     }
 
@@ -76,7 +76,7 @@ internal class LocalFolderInitTest {
 
         LocalFolderInit.initLocalFolder(configFile, stateDirectory = "$stateDir${File.pathSeparator}${tempDir.resolve("other")}")
 
-        val expected = stateDir.resolve(LocalFolderInit.INBOUND_DIR_NAME).toAbsolutePath()
+        val expected = stateDir.resolve(LocalFolderInit.INFLIGHT_DIR_NAME).toAbsolutePath()
         assertTrue(expected.isDirectory())
         assertEquals(expected.toString(), configFile.property("client.local-folder"))
     }
@@ -89,7 +89,7 @@ internal class LocalFolderInitTest {
 
         LocalFolderInit.initLocalFolder(configFile, stateDirectory = blockingFile.toString())
 
-        val expected = blockingFile.resolve(LocalFolderInit.INBOUND_DIR_NAME).toAbsolutePath()
+        val expected = blockingFile.resolve(LocalFolderInit.INFLIGHT_DIR_NAME).toAbsolutePath()
         assertFalse(expected.isDirectory())
         assertEquals(expected.toString(), configFile.property("client.local-folder"))
     }
@@ -118,7 +118,7 @@ internal class LocalFolderInitTest {
 
         assertEquals("version: \"1.3\"\n", configFile.readText())
         assertFalse(tempDir.resolve("missing.yaml").exists())
-        assertFalse(tempDir.resolve(LocalFolderInit.INBOUND_DIR_NAME).exists())
+        assertFalse(tempDir.resolve(LocalFolderInit.INFLIGHT_DIR_NAME).exists())
     }
 
     private fun Path.property(name: String): Any? =

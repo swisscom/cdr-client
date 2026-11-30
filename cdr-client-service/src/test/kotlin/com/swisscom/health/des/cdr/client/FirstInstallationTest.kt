@@ -60,7 +60,7 @@ internal class FirstInstallationTest {
                 val endpoint = URI("http://localhost:${context.environment.getProperty("local.server.port")}/api/service-configuration")
                 val httpClient = HttpClient.newHttpClient()
 
-                val defaultLocalFolder = tempDir.resolve(LocalFolderInit.INBOUND_DIR_NAME)
+                val defaultLocalFolder = tempDir.resolve(LocalFolderInit.INFLIGHT_DIR_NAME)
                 assertEquals(defaultLocalFolder, config.localFolder.path)
                 assertTrue(defaultLocalFolder.isDirectory())
                 val response = httpClient.send(HttpRequest.newBuilder(endpoint).GET().build(), BodyHandlers.ofString())
@@ -70,7 +70,7 @@ internal class FirstInstallationTest {
                     writer.isWritableConfigurationItem("client.local-folder")
                 )
 
-                val downloadDir = tempDir.resolve("inflight").createDirectory()
+                val downloadDir = tempDir.resolve("download").createDirectory()
                 val updated = configuredClient(config, downloadDir)
 
                 val updateResponse = httpClient.updateConfiguration(endpoint, updated, mapper)
