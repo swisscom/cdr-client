@@ -68,7 +68,6 @@ internal class RetryUploadFileHandlingTest {
         )
         documentMetaData = DocumentMetaData(documentType = DocumentType.UNKNOWN, communicationType = CommunicationType.UNKNOWN)
 
-        every { cdrClientConfig.pushThreadPoolSize } returns 1
         every { cdrClientConfig.retryDelay } returns listOf(Duration.ZERO)
         retryUploadFileHandling = RetryUploadFileHandling(
             cdrClientConfig = cdrClientConfig,
