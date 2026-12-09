@@ -67,6 +67,7 @@ internal class DocumentUploadSchedulerTest {
         every { config.customer } returns Customer(mutableListOf(connector))
         every { config.fileBusyTestTimeout } returns Duration.ofMillis(10)
         every { config.fileBusyTestInterval } returns Duration.ofMillis(20)
+        every { config.retryDelay } returns emptyList()
         coEvery { cache.put(any<String>(), any<Path>()) } returns null
         coEvery { cache.remove(any()) } returns file
         coEvery { busyTester.isBusy(any()) } returns false

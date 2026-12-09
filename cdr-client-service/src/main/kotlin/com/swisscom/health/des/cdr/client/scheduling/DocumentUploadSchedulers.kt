@@ -9,13 +9,13 @@ import com.swisscom.health.des.cdr.client.config.getConnectorBySourceFolder
 import com.swisscom.health.des.cdr.client.handler.RetryUploadFileHandling
 import com.swisscom.health.des.cdr.client.handler.SchedulingValidationService
 import com.swisscom.health.des.cdr.client.model.UploadOutcome
-import com.swisscom.health.des.cdr.client.scheduling.GracefulShutdownHandler.Companion.UPLOAD_LOCK_TIMEOUT
 import com.swisscom.health.des.cdr.client.xml.DocumentMetaData
 import com.swisscom.health.des.cdr.client.xml.extractDocumentMetaData
 import io.github.irgaly.kfswatch.KfsDirectoryWatcher
 import io.github.irgaly.kfswatch.KfsDirectoryWatcherEvent
 import io.github.irgaly.kfswatch.KfsEvent
 import io.github.oshai.kotlinlogging.KotlinLogging
+import jakarta.annotation.PostConstruct
 import jakarta.annotation.PreDestroy
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -69,8 +69,10 @@ import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlin.time.TimeSource.Monotonic.ValueTimeMark
+import kotlin.time.toKotlinDuration
 
 private val logger = KotlinLogging.logger {}
 
@@ -100,9 +102,6 @@ internal class GracefulShutdownHandler(
         // watchdog service adds another five seconds of margin to our timeout, and then still has to kill the cdr-client-service process and shut itself down,
         // all within the 30-second window.
         const val GRACEFUL_SHUTDOWN_TIMEOUT_SECONDS = 15L
-
-        @JvmStatic
-        val UPLOAD_LOCK_TIMEOUT = 1.minutes
     }
 
 }
@@ -337,6 +336,13 @@ internal abstract class BaseUploadScheduler(
     private val uploadGuard: Semaphore,
 ) {
 
+    private val permitTimeout = (config.retryDelay.reduceOrNull { acc, duration -> acc + duration }?.toKotlinDuration() ?: 1.seconds) + 1.minutes
+
+    @PostConstruct
+    private fun logCalculatedPermitTimeout() {
+        logger.info { "Calculated permit timeout for upload guard: '$permitTimeout'" }
+    }
+
     @Suppress("LongMethod", "CyclomaticComplexMethod")
     protected suspend fun uploadFiles(pathFlow: Flow<Pair<Path, String>>): Unit = coroutineScope {
         pathFlow
@@ -383,13 +389,13 @@ internal abstract class BaseUploadScheduler(
 
                 // Limit the number of concurrent uploads. The permit is acquired here, in the flow, rather than inside the upload job. Acquiring the permit
                 // before launching the job should ensure that documents get uploaded roughly in the order in which they are emitted into the flow (for the
-                // polling scheduler: oldest to newest). The permit is released when the upload job completes.
-                withTimeoutOrNull(UPLOAD_LOCK_TIMEOUT) {
+                // polling scheduler: oldest to newest per connector). The permit is released when the upload job completes.
+                withTimeoutOrNull(permitTimeout) {
                     uploadGuard.acquire()
                 }
                 // TODO: the exception thrown will "kill" the flow, but it will be restarted by the scheduled task, which is unlikely
-                //   to fix the siutation; should we shut down the client service instead?
-                    ?: error("Could not acquire upload permit for '$file' within ${UPLOAD_LOCK_TIMEOUT}; possible permit leak")
+                //   to fix the situation; should we shut down the client service instead?
+                    ?: error("Could not acquire upload permit for '$file' within ${permitTimeout}; possible permit leak")
 
                 withContext(LogCorrelation.contextElement(traceId)) {
                     logger.info { "enqueuing '${file}' for upload" }
@@ -415,8 +421,9 @@ internal abstract class BaseUploadScheduler(
                                 is CancellationException -> {
                                     logger.debug {
                                         "Upload task for '${file}' was canceled. The upload might still have finished, though. " +
-                                            "If the upload was in a retry loop, then the corresponding '.upload' file was removed " +
-                                                "and the original filename restored." }
+                                                "If the upload was in a retry loop, then the corresponding '.upload' file was removed " +
+                                                "and the original filename restored."
+                                    }
                                     throw t
                                 }
 
