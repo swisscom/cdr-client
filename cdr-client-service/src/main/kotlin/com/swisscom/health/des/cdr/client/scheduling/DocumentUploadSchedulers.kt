@@ -397,12 +397,9 @@ internal abstract class BaseUploadScheduler(
                 //   to fix the situation; should we shut down the client service instead?
                     ?: error("Could not acquire upload permit for '$file' within ${permitTimeout}; possible permit leak")
 
-                withContext(LogCorrelation.contextElement(traceId)) {
-                    logger.info { "enqueuing '${file}' for upload" }
-                }
-
                 val job: Job = this@coroutineScope.launch(LogCorrelation.contextElement(traceId)) {
                     runCatching {
+                        logger.info { "enqueued '${file}' for upload" }
                         dispatchForUpload(file, file.extractDocumentMetaData())
                     }.fold(
                         onSuccess = { outcome ->
