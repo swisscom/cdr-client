@@ -13,6 +13,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.time.delay
 import okhttp3.Interceptor
@@ -44,7 +45,7 @@ import java.util.concurrent.ConcurrentMap
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.fileSize
 import kotlin.io.path.name
-import kotlin.time.Instant
+import kotlin.time.TimeSource.Monotonic.ValueTimeMark
 
 private val logger = KotlinLogging.logger {}
 
@@ -60,7 +61,14 @@ internal class CdrClientContext {
     fun cdrClientInstanceId(): UUID = UUID.randomUUID()
 
     @Bean(name = ["inProgressUploads"])
-    fun inProgressUploads(): ConcurrentMap<Job, Instant> = ConcurrentHashMap()
+    fun inProgressUploads(): ConcurrentMap<Job, ValueTimeMark> = ConcurrentHashMap()
+
+    /**
+     * Limits the number of concurrent upload jobs across all upload schedulers. The semaphore is fair, so
+     * documents get uploaded roughly in the order in which the schedulers queue them for upload.
+     */
+    @Bean(name = ["cdrUploadsGuard"])
+    fun cdrUploadsGuard(config: CdrClientConfig): Semaphore = Semaphore(config.pushThreadPoolSize)
 
     /**
      * Configures system-wide proxy authenticator for Nimbus JWT HTTP client.

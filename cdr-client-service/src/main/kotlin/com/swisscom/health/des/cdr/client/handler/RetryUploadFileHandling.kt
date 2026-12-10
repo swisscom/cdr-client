@@ -14,8 +14,6 @@ import com.swisscom.health.des.cdr.client.scheduling.BaseUploadScheduler.Compani
 import com.swisscom.health.des.cdr.client.xml.DocumentMetaData
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.time.delay
 import org.springframework.stereotype.Component
 import java.nio.file.FileAlreadyExistsException
@@ -46,8 +44,6 @@ internal class RetryUploadFileHandling(
     private val cdrApiClient: CdrApiClient,
 ) {
 
-    private val uploadGuard = Semaphore(cdrClientConfig.pushThreadPoolSize)
-
     /**
      * Retries the upload of a file until it is successful or a 4xx error occurred.
      */
@@ -62,84 +58,83 @@ internal class RetryUploadFileHandling(
         val uploadFile: Path = moveFileToUploadFile(file)
 
         return runCatching<UploadOutcome> {
-            uploadGuard.withPermit {
-                var outcome: UploadOutcome
-                do {
-                    val retryIndex = min(retryCount, cdrClientConfig.retryDelay.size - 1)
+            var outcome: UploadOutcome
+            do {
+                val retryIndex = min(retryCount, cdrClientConfig.retryDelay.size - 1)
 
-                    val response: UploadDocumentResult = cdrApiClient.uploadDocument(
-                        contentType = connector.contentType,
-                        file = uploadFile,
-                        connectorId = connector.connectorId.id,
-                        mode = connector.mode,
-                        traceId = LogCorrelation.currentTraceId()
-                    )
+                val response: UploadDocumentResult = cdrApiClient.uploadDocument(
+                    contentType = connector.contentType,
+                    file = uploadFile,
+                    connectorId = connector.connectorId.id,
+                    mode = connector.mode,
+                    traceId = LogCorrelation.currentTraceId()
+                )
 
-                    outcome = when (response) {
-                        is UploadDocumentResult.Success -> {
-                            logger.debug { "File '${uploadFile.fileName}' successfully synchronized." }
-                            deleteOrArchiveFile(uploadFile, docMeta)
-                            UploadOutcome.Uploaded
-                        }
-
-                        is UploadDocumentResult.UploadClientRetryableErrorResponse -> {
-                            logger.error {
-                                "File synchronization failed for '${uploadFile.fileName}'. Received a client error (response code: '${response.code}'). " +
-                                        "Retry will be attempted in '${cdrClientConfig.retryDelay[retryIndex]}'"
-                            }
-                            UploadOutcome.Retry
-                        }
-
-                        is UploadDocumentResult.UploadClientConfigNonRetryableErrorResponse -> {
-                            logger.error {
-                                "File synchronization failed for '${uploadFile.fileName}'. Received a client error (response code: '${response.code}'). " +
-                                        "The file extension will be modified and it will be retried after the next restart."
-                            }
-                            renameFileToFail(uploadFile)
-                            UploadOutcome.DeferredUntilRestart(response.code)
-                        }
-
-                        is UploadDocumentResult.UploadClientErrorResponse -> {
-                            logger.error {
-                                "File synchronization failed for '${uploadFile.fileName}'. Received a client error (response code: '${response.code}'). " +
-                                        "No retry will be attempted and the file will be moved to the error directory due to client-side issue."
-                            }
-                            renameFileToErrorAndCreateLogFile(uploadFile, docMeta, response.responseBody)
-                            UploadOutcome.Rejected(response.code)
-                        }
-
-                        is UploadDocumentResult.UploadServerErrorResponse -> {
-                            logger.error {
-                                "File synchronization failed for '${uploadFile.fileName}'. Received a client error (response code: '${response.code}'). " +
-                                        "Retry will be attempted in '${cdrClientConfig.retryDelay[retryIndex]}' - server response:\n'${response.responseBody}'"
-                            }
-                            UploadOutcome.Retry
-                        }
-
-                        is UploadDocumentResult.UploadError -> {
-                            logger.error {
-                                "File synchronization failed for '${uploadFile.fileName}'. No server response is available. " +
-                                        "Retry will be attempted in '${cdrClientConfig.retryDelay[retryIndex]}' - exception message: '${response.t?.message}'"
-                            }
-                            UploadOutcome.Retry
-                        }
+                outcome = when (response) {
+                    is UploadDocumentResult.Success -> {
+                        logger.debug { "File '${uploadFile.fileName}' successfully synchronized." }
+                        deleteOrArchiveFile(uploadFile, docMeta)
+                        UploadOutcome.Uploaded
                     }
 
-                    if (outcome == UploadOutcome.Retry) {
-                        // do not use a Spring retry template! it uses blocking thread sleeps instead of suspending
-                        // the coroutine we are running on, and would therefor not be canceled with the coroutine
-                        // scope we are in during a cdr-client-service shutdown and thus block a graceful shutdown
-                        delay(cdrClientConfig.retryDelay[retryIndex])
-                        retryCount++
-                        logger.info { "Retry attempt '#$retryCount' for file '${uploadFile.fileName}'" }
+                    is UploadDocumentResult.UploadClientRetryableErrorResponse -> {
+                        logger.error {
+                            "File synchronization failed for '${uploadFile.fileName}'. Received a client error (response code: '${response.code}'). " +
+                                    "Retry will be attempted in '${cdrClientConfig.retryDelay[retryIndex]}'"
+                        }
+                        UploadOutcome.Retry
                     }
-                } while (outcome == UploadOutcome.Retry)
-                outcome
-            }
+
+                    is UploadDocumentResult.UploadClientConfigNonRetryableErrorResponse -> {
+                        logger.error {
+                            "File synchronization failed for '${uploadFile.fileName}'. Received a client error (response code: '${response.code}'). " +
+                                    "The file extension will be modified and it will be retried after the next restart."
+                        }
+                        renameFileToFail(uploadFile)
+                        UploadOutcome.DeferredUntilRestart(response.code)
+                    }
+
+                    is UploadDocumentResult.UploadClientErrorResponse -> {
+                        logger.error {
+                            "File synchronization failed for '${uploadFile.fileName}'. Received a client error (response code: '${response.code}'). " +
+                                    "No retry will be attempted and the file will be moved to the error directory due to client-side issue."
+                        }
+                        renameFileToErrorAndCreateLogFile(uploadFile, docMeta, response.responseBody)
+                        UploadOutcome.Rejected(response.code)
+                    }
+
+                    is UploadDocumentResult.UploadServerErrorResponse -> {
+                        logger.error {
+                            "File synchronization failed for '${uploadFile.fileName}'. Received a client error (response code: '${response.code}'). " +
+                                    "Retry will be attempted in '${cdrClientConfig.retryDelay[retryIndex]}' - server response:\n'${response.responseBody}'"
+                        }
+                        UploadOutcome.Retry
+                    }
+
+                    is UploadDocumentResult.UploadError -> {
+                        logger.error {
+                            "File synchronization failed for '${uploadFile.fileName}'. No server response is available. " +
+                                    "Retry will be attempted in '${cdrClientConfig.retryDelay[retryIndex]}' - exception message: '${response.t?.message}'"
+                        }
+                        UploadOutcome.Retry
+                    }
+                }
+
+                if (outcome == UploadOutcome.Retry) {
+                    // do not use a Spring retry template! it uses blocking thread sleeps instead of suspending
+                    // the coroutine we are running on, and would therefor not be canceled with the coroutine
+                    // scope we are in during a cdr-client-service shutdown and thus block a graceful shutdown
+                    delay(cdrClientConfig.retryDelay[retryIndex])
+                    retryCount++
+                    logger.info { "Retry attempt '#$retryCount' for file '${uploadFile.fileName}'" }
+                }
+            } while (outcome == UploadOutcome.Retry)
+            outcome
         }.fold(
             onSuccess = { it },
             onFailure = { t: Throwable ->
                 when (t) {
+                    // raised by the suspending retry `delay()`
                     is CancellationException -> {
                         if (uploadFile.exists()) {
                             logger.info {

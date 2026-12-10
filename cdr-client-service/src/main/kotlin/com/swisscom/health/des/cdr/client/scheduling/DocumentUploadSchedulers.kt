@@ -15,6 +15,7 @@ import io.github.irgaly.kfswatch.KfsDirectoryWatcher
 import io.github.irgaly.kfswatch.KfsDirectoryWatcherEvent
 import io.github.irgaly.kfswatch.KfsEvent
 import io.github.oshai.kotlinlogging.KotlinLogging
+import jakarta.annotation.PostConstruct
 import jakarta.annotation.PreDestroy
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -37,10 +38,12 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.time.delay
 import kotlinx.coroutines.time.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.context.annotation.DependsOn
@@ -64,15 +67,18 @@ import kotlin.io.path.extension
 import kotlin.io.path.isRegularFile
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
-import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Instant
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
+import kotlin.time.TimeSource.Monotonic.ValueTimeMark
+import kotlin.time.toKotlinDuration
 
 private val logger = KotlinLogging.logger {}
 
 @Component
 internal class GracefulShutdownHandler(
-    private val inProgressUploads: ConcurrentMap<Job, Instant>
+    private val inProgressUploads: ConcurrentMap<Job, ValueTimeMark>
 ) {
 
     @PreDestroy
@@ -88,7 +94,7 @@ internal class GracefulShutdownHandler(
         }
     }
 
-    private companion object {
+    internal companion object {
         // The rationale for the current timeout value: The Windows Service Control Manager (SCM) waits 30 seconds for a service to stop before erroring out.
         // A Windows shutdown will wait for five seconds before forcing a service to stop.
         // The timeouts applied during MSIX app auto-updates are not documented (according to Claude), so we hope the SCM timeouts apply. To make sure the
@@ -114,7 +120,9 @@ internal class EventTriggerUploadScheduler(
     processingInProgressCache: ObjectKache<String, Path>,
     fileBusyTester: FileBusyTester,
     @Qualifier("inProgressUploads")
-    inProgressUploads: ConcurrentMap<Job, Instant>,
+    inProgressUploads: ConcurrentMap<Job, ValueTimeMark>,
+    @Qualifier("cdrUploadsGuard")
+    uploadGuard: Semaphore,
 ) : BaseUploadScheduler(
     config = config,
     retryUploadFileHandling = retryUploadFileHandling,
@@ -122,6 +130,7 @@ internal class EventTriggerUploadScheduler(
     processingInProgressCache = processingInProgressCache,
     fileBusyTester = fileBusyTester,
     inProgressUploads = inProgressUploads,
+    uploadGuard = uploadGuard,
 ) {
     // NOTE: The scheduled tasks are racing the Spring Boot/integration tests; we need to give the tests enough time to update the client configuration
     // for the test scenario before the scheduled tasks start; the shorter we make the initial delay, the higher the likelihood that the tests fail.
@@ -213,7 +222,9 @@ internal class PollingUploadScheduler(
     processingInProgressCache: ObjectKache<String, Path>,
     fileBusyTester: FileBusyTester,
     @Qualifier("inProgressUploads")
-    inProgressUploads: MutableMap<Job, Instant>,
+    inProgressUploads: MutableMap<Job, ValueTimeMark>,
+    @Qualifier("cdrUploadsGuard")
+    uploadGuard: Semaphore,
 ) : BaseUploadScheduler(
     config = config,
     retryUploadFileHandling = retryUploadFileHandling,
@@ -221,6 +232,7 @@ internal class PollingUploadScheduler(
     processingInProgressCache = processingInProgressCache,
     fileBusyTester = fileBusyTester,
     inProgressUploads = inProgressUploads,
+    uploadGuard = uploadGuard,
 ) {
 
 
@@ -272,14 +284,21 @@ internal class PollingUploadScheduler(
                     }
                     .flatMap { connector ->
                         connector.effectiveSourceFolders.values
+                            // note: distinct() and sortedBy() are stateful operations; so even though IntelliJ thinks
+                            // I should work with sequences, I doubt there is anything to be gained by that
+                            .asSequence()
                             .flatten()
                             .distinct()
                             .flatMap { dir ->
                                 dir.listDirectoryEntries()
-                                    .asSequence()
-                                    .sortedBy { Files.readAttributes(it, BasicFileAttributes::class.java).lastModifiedTime() }
-                                    .map { path -> path to UUID.randomUUID().toString() }
                             }
+                            .sortedBy {
+                                // creation timestamp is not always available; e.g. NFSv3 has no support for it and with newer protocol versions
+                                // support depends on the client/server; it seems the JDK falls back to the last modified timestamp if creation
+                                // timestamp is not available
+                                Files.readAttributes(it, BasicFileAttributes::class.java).creationTime()
+                            }
+                            .map { path -> path to UUID.randomUUID().toString() }
                     }.forEach { (path, traceId) ->
                         emit(path.absolute() to traceId)
                     }
@@ -313,8 +332,16 @@ internal abstract class BaseUploadScheduler(
     private val cdrUploadsDispatcher: CoroutineDispatcher,
     private val processingInProgressCache: ObjectKache<String, Path>,
     private val fileBusyTester: FileBusyTester,
-    private val inProgressUploads: MutableMap<Job, Instant>,
+    private val inProgressUploads: MutableMap<Job, ValueTimeMark>,
+    private val uploadGuard: Semaphore,
 ) {
+
+    private val permitTimeout = (config.retryDelay.reduceOrNull { acc, duration -> acc + duration }?.toKotlinDuration() ?: 1.seconds) + 1.minutes
+
+    @PostConstruct
+    private fun logCalculatedPermitTimeout() {
+        logger.info { "Calculated permit timeout for upload guard: '$permitTimeout'" }
+    }
 
     @Suppress("LongMethod", "CyclomaticComplexMethod")
     protected suspend fun uploadFiles(pathFlow: Flow<Pair<Path, String>>): Unit = coroutineScope {
@@ -357,18 +384,22 @@ internal abstract class BaseUploadScheduler(
             }
             .onEach { (file: Path, traceId) ->
                 withContext(LogCorrelation.contextElement(traceId)) {
-                    logger.info { "queuing '${file}' for upload" }
+                    logger.info { "acquiring lock to enqueue '${file}' for upload" }
                 }
 
-                // Here we create jobs for every document delivered down the flow. In a scenario where we start the client with
-                // lots of pending files, the idea is to process them roughly in the order oldest to newest. However, we create jobs
-                // as fast as we can here, and only in `RetryUploadFileHandling` throttle the number of concurrent uploads with a mutex.
-                // While the mutex is fair and processes requests in the order they arrive, the order in which the jobs created here
-                // get scheduled is random. This effectively means we are uploading files in an almost random order.
-                // TODO: Do we need to move the mutex to here to throttle the creation of jobs and still ensure processing documents
-                //   in temporal order?
+                // Limit the number of concurrent uploads. The permit is acquired here, in the flow, rather than inside the upload job. Acquiring the permit
+                // before launching the job should ensure that documents get uploaded roughly in the order in which they are emitted into the flow (for the
+                // polling scheduler: oldest to newest per connector). The permit is released when the upload job completes.
+                withTimeoutOrNull(permitTimeout) {
+                    uploadGuard.acquire()
+                }
+                // TODO: the exception thrown will "kill" the flow, but it will be restarted by the scheduled task, which is unlikely
+                //   to fix the situation; should we shut down the client service instead?
+                    ?: error("Could not acquire upload permit for '$file' within ${permitTimeout}; possible permit leak")
+
                 val job: Job = this@coroutineScope.launch(LogCorrelation.contextElement(traceId)) {
                     runCatching {
+                        logger.info { "enqueued '${file}' for upload" }
                         dispatchForUpload(file, file.extractDocumentMetaData())
                     }.fold(
                         onSuccess = { outcome ->
@@ -385,7 +416,11 @@ internal abstract class BaseUploadScheduler(
                         onFailure = { t: Throwable ->
                             when (t) {
                                 is CancellationException -> {
-                                    logger.debug { "Upload task for '${file}' was canceled." }
+                                    logger.debug {
+                                        "Upload task for '${file}' was canceled. The upload might still have finished, though. " +
+                                                "If the upload was in a retry loop, then the corresponding '.upload' file was removed " +
+                                                "and the original filename restored."
+                                    }
                                     throw t
                                 }
 
@@ -393,6 +428,7 @@ internal abstract class BaseUploadScheduler(
                             }
                         }
                     )
+
                     isNull(processingInProgressCache.remove(file.absolutePathString())).also { missing ->
                         if (missing) {
                             logger.warn {
@@ -403,9 +439,24 @@ internal abstract class BaseUploadScheduler(
                     }
                 }
 
-                inProgressUploads[job] = Clock.System.now()
+                inProgressUploads[job] = TimeSource.Monotonic.markNow()
 
-                job.invokeOnCompletion { _: Throwable? -> inProgressUploads.remove(job) }
+                job.invokeOnCompletion { _: Throwable? ->
+                    inProgressUploads.remove(job)
+                        .let { removed ->
+                            if (removed == null) {
+                                logger.warn {
+                                    "Upload job for '${file.absolutePathString()}' was not in the in-progress jobs map when we tried to remove it! " +
+                                            "It appears that we have a bug in our state management."
+                                }
+                            } else {
+                                logger.info { "Upload for '${file.absolutePathString()}' took '${removed.elapsedNow().inWholeMilliseconds}' ms." }
+                            }
+                        }
+
+                    // fingers crossed that all execution paths in the upload job release the permit
+                    uploadGuard.release()
+                }
             }
             .onCompletion { error: Throwable? ->
                 when (error) {
