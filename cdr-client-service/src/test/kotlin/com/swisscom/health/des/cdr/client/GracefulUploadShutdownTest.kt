@@ -1,6 +1,8 @@
 package com.swisscom.health.des.cdr.client
 
+import com.mayakapps.kache.ObjectKache
 import com.swisscom.health.des.cdr.client.common.Constants.UPLOAD_FILE_EXTENSION
+import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.RecordedRequest
@@ -9,10 +11,13 @@ import org.junit.jupiter.api.Assertions.assertAll
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.HttpStatus
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.context.TestPropertySource
+import java.nio.file.Path
 import java.time.Duration
+import kotlin.io.path.absolutePathString
 
 /**
  * Verifies the graceful shutdown of the document upload flow. At the time the application context gets closed, the documents
@@ -24,7 +29,8 @@ import java.time.Duration
  * * (C) upload request in flight; the cdr-api responds with a non-retryable client error (`422`) -> document is renamed
  *   to `.clientRestartRequired`
  * * (D) in retry-with-backoff after a server error (`500`) -> backoff is cut short; the document is renamed back to `.xml`
- * * (E) queued for upload, waiting for an upload permit -> document is renamed back to `.xml` and is never uploaded
+ * * (E) queued for upload, waiting for an upload permit -> document is never renamed to `.upload`; it stays `.xml` and is
+ *   never uploaded
  *
  * After shutdown no `.upload` file must be left behind, and the shutdown must not be held up by the retry backoff of (D).
  */
@@ -37,6 +43,9 @@ import java.time.Duration
     ]
 )
 internal abstract class GracefulUploadShutdownTestBase : ShutdownTestBed() {
+
+    @Autowired
+    private lateinit var processingInProgressCache: ObjectKache<String, Path>
 
     @Test
     fun `graceful shutdown completes or rolls back all uploads and leaves no upload files behind`() {
@@ -64,11 +73,13 @@ internal abstract class GracefulUploadShutdownTestBase : ShutdownTestBed() {
         listOf(DOC_UPLOADED, DOC_REJECTED, DOC_DEFERRED).forEach { dropDocument(it) }
         await("upload requests in flight").atMost(Duration.ofSeconds(10)).until { heldInFlight() == IN_FLIGHT_COUNT }
 
-        // (E) queue up behind the permit limit
-        QUEUED_DOCS.forEach { dropDocument(it) }
-        await("queued documents are renamed to .upload")
+        // (E) queue up behind the permit limit; they are not renamed to `.upload` before they get a permit. The upload flow blocks
+        // on the first of them while waiting for a permit, the others are held back further upstream in the flow.
+        val queuedDocs: List<Path> = QUEUED_DOCS.map { dropDocument(it) }
+        await("a queued document is waiting for an upload permit")
             .atMost(Duration.ofSeconds(10))
-            .until { filesIn(sourceDir, UPLOAD_FILE_EXTENSION).size == 1 + IN_FLIGHT_COUNT + QUEUED_DOCS.size }
+            .until { runBlocking { queuedDocs.any { processingInProgressCache.get(it.absolutePathString()) != null } } }
+        assertEquals(1 + IN_FLIGHT_COUNT, filesIn(sourceDir, UPLOAD_FILE_EXTENSION).size) { "queued documents must wait for an upload permit" }
 
         var shutdownWaitedForInFlightUploads = false
         val (shutdownDuration, afterShutdown) = shutDown { isShuttingDown ->

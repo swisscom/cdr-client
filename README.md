@@ -194,6 +194,21 @@ If you do not provide a value for `LOGGING_FILE_NAME` the log file gets auto cre
 
 ## Configuration
 
+If `client.local-folder` is empty (e.g. `""` in the first-installation template), the service sets it on startup to a
+dedicated `inflight` directory, creates that directory with restricted permissions, and writes its
+absolute path into the external configuration file:
+
+- `$STATE_DIRECTORY/inflight` if the `STATE_DIRECTORY` environment variable is set (Linux systemd service), otherwise
+- `inflight` next to the configuration file, or next to its parent directory if that directory is named `conf`.
+
+If the directory cannot be created, the path is written anyway and the configuration validation reports the missing
+directory; create it manually and grant the service account read/write access. If the configuration file cannot be
+read or written, `local-folder` stays empty and the service does not start until the file is readable and writable
+for the service account or `local-folder` is set manually to an absolute path. The service never uses the working
+directory or a system temporary directory for an empty value. Without an external configuration file (no
+`spring.config.additional-location`), nothing is changed.
+Save the configuration and restart the service to activate it.
+
 ### Per Connector Directories
 
 At the very least you have to configure a base source (upload) and target (download) directory for each connector:

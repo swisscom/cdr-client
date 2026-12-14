@@ -291,7 +291,7 @@ internal class PollingPushFileHandlingTest {
             val traceId = event.mdcPropertyMap[LogCorrelation.TRACE_ID_KEY] ?: return@forEach
             val message = event.formattedMessage
             when {
-                "queuing '" in message -> {
+                "enqueued '" in message -> {
                     val fileName = message.substringAfterLast("/").substringBefore("'")
                     queueTraceIdsByFile[fileName] = traceId
                 }
