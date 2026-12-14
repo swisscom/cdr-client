@@ -1,7 +1,7 @@
 import dev.detekt.gradle.Detekt
 
 allprojects {
-    version = "7.1.0"
+    version = "7.1.1-SNAPSHOT"
 }
 
 plugins {
