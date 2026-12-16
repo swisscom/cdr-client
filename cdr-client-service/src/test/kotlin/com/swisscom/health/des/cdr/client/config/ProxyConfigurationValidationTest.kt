@@ -7,6 +7,8 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
+import org.springframework.boot.test.context.runner.ApplicationContextRunner
+import java.net.InetSocketAddress
 import java.net.Proxy
 
 /**
@@ -23,6 +25,33 @@ internal class ProxyConfigurationValidationTest {
 
     private val beansConfig = ProxyBeansConfig()
     private val configValidationService = ConfigValidationService(mockk(relaxed = true))
+
+    @Test
+    fun `proxy bean registration treats apostrophes in settings as literal text`() {
+        val url = "http://127.0.0.1:8080/proxy's-path"
+        val username = "test'user"
+        val password = "test'password"
+        val config = mockk<CdrClientConfig>()
+        every { config.proxyConfig } returns ProxyConfig(ProxyUrl(url), ProxyUsername(username), ProxyPassword(password))
+
+        ApplicationContextRunner()
+            .withUserConfiguration(ProxyBeansConfig::class.java)
+            .withPropertyValues(
+                "client.proxy-config.url=$url",
+                "client.proxy-config.username=$username",
+                "client.proxy-config.password=$password",
+            )
+            .withInitializer { context ->
+                context.beanFactory.registerSingleton("cdrClientConfig", config)
+                context.beanFactory.registerSingleton("configValidationService", configValidationService)
+            }
+            .run { context ->
+                assertEquals(InetSocketAddress("127.0.0.1", 8080), context.getBean(Proxy::class.java).address())
+                val credentials = context.getBean(ProxyCredentials::class.java)
+                assertEquals(username, credentials.username.value)
+                assertEquals(password, credentials.password.value)
+            }
+    }
 
     @Test
     fun `empty proxy URL returns Disabled configuration`() {
