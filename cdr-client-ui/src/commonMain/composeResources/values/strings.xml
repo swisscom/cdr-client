@@ -17,6 +17,7 @@
     <string name="label_proxy_username_placeholder">Username for proxy authentication (leave empty if not required)</string>
     <string name="label_proxy_password">Proxy Password</string>
     <string name="label_proxy_password_placeholder">Password for proxy authentication (leave empty if not required)</string>
+    <string name="label_proxy_url_hint">Changing the proxy URL removes the saved proxy password unless you enter it again.</string>
     <string name="label_advanced_settings">Advanced Settings</string>
     <string name="label_enable_client_service">Enable Synchronization</string>
     <string name="label_enable_client_service_subtitle">Enable or disable synchronization</string>

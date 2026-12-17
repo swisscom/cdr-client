@@ -327,6 +327,7 @@ internal fun ValidatedTextField(
     value: String? = null,
     enabled: Boolean,
     onValueChange: (String) -> Unit,
+    hint: @Composable (() -> Unit)? = null,
 ) {
     val validationResult = validatable.validate()
 
@@ -339,7 +340,7 @@ internal fun ValidatedTextField(
         placeholder = placeHolder,
         isError = validationResult.isError(),
         singleLine = true,
-        supportingText = validationResult.message,
+        supportingText = if (validationResult.isError() || hint == null) validationResult.message else hint,
     ).also {
         logger.trace { "text field has been (re-)composed - field '$name'" }
     }
@@ -356,6 +357,7 @@ internal fun AsyncValidatedTextField(
     asyncValidation: suspend () -> DTOs.ValidationResult,
     revalidationKey: Any?,
     enabled: Boolean,
+    hint: @Composable (() -> Unit)? = null,
 ) {
     var validationResult: DTOs.ValidationResult by remember { mutableStateOf(DTOs.ValidationResult.Success) }
 
@@ -372,6 +374,7 @@ internal fun AsyncValidatedTextField(
         placeHolder = placeHolder,
         onValueChange = onValueChange,
         enabled = enabled,
+        hint = hint,
     )
 }
 

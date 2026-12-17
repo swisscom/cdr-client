@@ -83,7 +83,7 @@ internal class ProxyConfigurationValidationTest {
         val result = beansConfig.proxy(config, configValidationService)
         assertNotNull(result)
         assertEquals(Proxy.Type.HTTP, result!!.type())
-        val address = (result.address() as java.net.InetSocketAddress)
+        val address = (result.address() as InetSocketAddress)
         assertEquals("proxy.example.com", address.hostString)
         assertEquals(8080, address.port)
     }
@@ -100,7 +100,7 @@ internal class ProxyConfigurationValidationTest {
         val result = beansConfig.proxy(config, configValidationService)
         assertNotNull(result)
         assertEquals(Proxy.Type.HTTP, result!!.type())
-        val address = (result.address() as java.net.InetSocketAddress)
+        val address = (result.address() as InetSocketAddress)
         assertEquals("secure-proxy.example.com", address.hostString)
         assertEquals(8443, address.port)
     }
@@ -112,7 +112,7 @@ internal class ProxyConfigurationValidationTest {
 
         val result = beansConfig.proxy(config, configValidationService)
         assertNotNull(result)
-        val address = (result!!.address() as java.net.InetSocketAddress)
+        val address = (result!!.address() as InetSocketAddress)
         assertEquals("proxy.example.com", address.hostString)
         assertEquals(80, address.port)
     }
@@ -128,7 +128,7 @@ internal class ProxyConfigurationValidationTest {
 
         val result = beansConfig.proxy(config, configValidationService)
         assertNotNull(result)
-        val address = (result!!.address() as java.net.InetSocketAddress)
+        val address = (result!!.address() as InetSocketAddress)
         assertEquals("secure-proxy.example.com", address.hostString)
         assertEquals(443, address.port)
     }
@@ -197,7 +197,7 @@ internal class ProxyConfigurationValidationTest {
 
         val result = beansConfig.proxy(config, configValidationService)
         assertNotNull(result)
-        val address = (result!!.address() as java.net.InetSocketAddress)
+        val address = (result!!.address() as InetSocketAddress)
         assertEquals("localhost", address.hostString)
         assertEquals(3128, address.port)
     }
@@ -213,7 +213,7 @@ internal class ProxyConfigurationValidationTest {
 
         val result = beansConfig.proxy(config, configValidationService)
         assertNotNull(result)
-        val address = (result!!.address() as java.net.InetSocketAddress)
+        val address = (result!!.address() as InetSocketAddress)
         assertEquals("192.168.1.100", address.hostString)
         assertEquals(8080, address.port)
     }
@@ -225,7 +225,7 @@ internal class ProxyConfigurationValidationTest {
 
         val result = beansConfig.proxy(config, configValidationService)
         assertNotNull(result)
-        val address = (result!!.address() as java.net.InetSocketAddress)
+        val address = (result!!.address() as InetSocketAddress)
         // Note: URI parser includes the brackets in the host for IPv6 addresses
         assertEquals("0:0:0:0:0:0:0:1", address.hostString)
         assertEquals(8080, address.port)
@@ -244,7 +244,7 @@ internal class ProxyConfigurationValidationTest {
         // Note: Authentication info is not used in proxy configuration currently
         // but the URL should still parse and create a valid proxy
         assertNotNull(result)
-        val address = (result!!.address() as java.net.InetSocketAddress)
+        val address = (result!!.address() as InetSocketAddress)
         assertEquals("proxy.example.com", address.hostString)
         assertEquals(8080, address.port)
     }
@@ -261,7 +261,7 @@ internal class ProxyConfigurationValidationTest {
         val result = beansConfig.proxy(config, configValidationService)
         // Path should be ignored for proxy configuration
         assertNotNull(result)
-        val address = (result!!.address() as java.net.InetSocketAddress)
+        val address = (result!!.address() as InetSocketAddress)
         assertEquals("proxy.example.com", address.hostString)
         assertEquals(8080, address.port)
     }
