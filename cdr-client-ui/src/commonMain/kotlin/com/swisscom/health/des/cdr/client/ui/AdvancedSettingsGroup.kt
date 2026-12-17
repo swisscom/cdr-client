@@ -8,7 +8,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.swisscom.health.des.cdr.client.common.DTOs
-import com.swisscom.health.des.cdr.client.common.DTOs.CdrClientConfig as CdrClientConfigDto
 import com.swisscom.health.des.cdr.client.common.DomainObjects
 import com.swisscom.health.des.cdr.client.ui.cdr_client_ui.generated.resources.Res
 import com.swisscom.health.des.cdr.client.ui.cdr_client_ui.generated.resources.label_advanced_settings
@@ -20,10 +19,12 @@ import com.swisscom.health.des.cdr.client.ui.cdr_client_ui.generated.resources.l
 import com.swisscom.health.des.cdr.client.ui.cdr_client_ui.generated.resources.label_proxy_password
 import com.swisscom.health.des.cdr.client.ui.cdr_client_ui.generated.resources.label_proxy_password_placeholder
 import com.swisscom.health.des.cdr.client.ui.cdr_client_ui.generated.resources.label_proxy_url
+import com.swisscom.health.des.cdr.client.ui.cdr_client_ui.generated.resources.label_proxy_url_hint
 import com.swisscom.health.des.cdr.client.ui.cdr_client_ui.generated.resources.label_proxy_url_placeholder
 import com.swisscom.health.des.cdr.client.ui.cdr_client_ui.generated.resources.label_proxy_username
 import com.swisscom.health.des.cdr.client.ui.cdr_client_ui.generated.resources.label_proxy_username_placeholder
 import org.jetbrains.compose.resources.stringResource
+import com.swisscom.health.des.cdr.client.common.DTOs.CdrClientConfig as CdrClientConfigDto
 
 @Composable
 internal fun AdvancedSettingsGroup(
@@ -49,6 +50,7 @@ internal fun AdvancedSettingsGroup(
             asyncValidation = suspend { remoteViewValidations.validateProxyUrl(uiState.clientServiceConfig.proxyConfig.url) },
             revalidationKey = uiState.clientServiceConfig.proxyConfig.url,
             enabled = canEdit,
+            hint = { Text(text = stringResource(Res.string.label_proxy_url_hint)) },
         )
 
         // Proxy Username

@@ -7,6 +7,8 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
+import org.springframework.boot.test.context.runner.ApplicationContextRunner
+import java.net.InetSocketAddress
 import java.net.Proxy
 
 /**
@@ -23,6 +25,33 @@ internal class ProxyConfigurationValidationTest {
 
     private val beansConfig = ProxyBeansConfig()
     private val configValidationService = ConfigValidationService(mockk(relaxed = true))
+
+    @Test
+    fun `proxy bean registration treats apostrophes in settings as literal text`() {
+        val url = "http://127.0.0.1:8080/proxy's-path"
+        val username = "test'user"
+        val password = "test'password"
+        val config = mockk<CdrClientConfig>()
+        every { config.proxyConfig } returns ProxyConfig(ProxyUrl(url), ProxyUsername(username), ProxyPassword(password))
+
+        ApplicationContextRunner()
+            .withUserConfiguration(ProxyBeansConfig::class.java)
+            .withPropertyValues(
+                "client.proxy-config.url=$url",
+                "client.proxy-config.username=$username",
+                "client.proxy-config.password=$password",
+            )
+            .withInitializer { context ->
+                context.beanFactory.registerSingleton("cdrClientConfig", config)
+                context.beanFactory.registerSingleton("configValidationService", configValidationService)
+            }
+            .run { context ->
+                assertEquals(InetSocketAddress("127.0.0.1", 8080), context.getBean(Proxy::class.java).address())
+                val credentials = context.getBean(ProxyCredentials::class.java)
+                assertEquals(username, credentials.username.value)
+                assertEquals(password, credentials.password.value)
+            }
+    }
 
     @Test
     fun `empty proxy URL returns Disabled configuration`() {
@@ -54,7 +83,7 @@ internal class ProxyConfigurationValidationTest {
         val result = beansConfig.proxy(config, configValidationService)
         assertNotNull(result)
         assertEquals(Proxy.Type.HTTP, result!!.type())
-        val address = (result.address() as java.net.InetSocketAddress)
+        val address = (result.address() as InetSocketAddress)
         assertEquals("proxy.example.com", address.hostString)
         assertEquals(8080, address.port)
     }
@@ -71,7 +100,7 @@ internal class ProxyConfigurationValidationTest {
         val result = beansConfig.proxy(config, configValidationService)
         assertNotNull(result)
         assertEquals(Proxy.Type.HTTP, result!!.type())
-        val address = (result.address() as java.net.InetSocketAddress)
+        val address = (result.address() as InetSocketAddress)
         assertEquals("secure-proxy.example.com", address.hostString)
         assertEquals(8443, address.port)
     }
@@ -83,7 +112,7 @@ internal class ProxyConfigurationValidationTest {
 
         val result = beansConfig.proxy(config, configValidationService)
         assertNotNull(result)
-        val address = (result!!.address() as java.net.InetSocketAddress)
+        val address = (result!!.address() as InetSocketAddress)
         assertEquals("proxy.example.com", address.hostString)
         assertEquals(80, address.port)
     }
@@ -99,7 +128,7 @@ internal class ProxyConfigurationValidationTest {
 
         val result = beansConfig.proxy(config, configValidationService)
         assertNotNull(result)
-        val address = (result!!.address() as java.net.InetSocketAddress)
+        val address = (result!!.address() as InetSocketAddress)
         assertEquals("secure-proxy.example.com", address.hostString)
         assertEquals(443, address.port)
     }
@@ -168,7 +197,7 @@ internal class ProxyConfigurationValidationTest {
 
         val result = beansConfig.proxy(config, configValidationService)
         assertNotNull(result)
-        val address = (result!!.address() as java.net.InetSocketAddress)
+        val address = (result!!.address() as InetSocketAddress)
         assertEquals("localhost", address.hostString)
         assertEquals(3128, address.port)
     }
@@ -184,7 +213,7 @@ internal class ProxyConfigurationValidationTest {
 
         val result = beansConfig.proxy(config, configValidationService)
         assertNotNull(result)
-        val address = (result!!.address() as java.net.InetSocketAddress)
+        val address = (result!!.address() as InetSocketAddress)
         assertEquals("192.168.1.100", address.hostString)
         assertEquals(8080, address.port)
     }
@@ -196,7 +225,7 @@ internal class ProxyConfigurationValidationTest {
 
         val result = beansConfig.proxy(config, configValidationService)
         assertNotNull(result)
-        val address = (result!!.address() as java.net.InetSocketAddress)
+        val address = (result!!.address() as InetSocketAddress)
         // Note: URI parser includes the brackets in the host for IPv6 addresses
         assertEquals("0:0:0:0:0:0:0:1", address.hostString)
         assertEquals(8080, address.port)
@@ -215,7 +244,7 @@ internal class ProxyConfigurationValidationTest {
         // Note: Authentication info is not used in proxy configuration currently
         // but the URL should still parse and create a valid proxy
         assertNotNull(result)
-        val address = (result!!.address() as java.net.InetSocketAddress)
+        val address = (result!!.address() as InetSocketAddress)
         assertEquals("proxy.example.com", address.hostString)
         assertEquals(8080, address.port)
     }
@@ -232,7 +261,7 @@ internal class ProxyConfigurationValidationTest {
         val result = beansConfig.proxy(config, configValidationService)
         // Path should be ignored for proxy configuration
         assertNotNull(result)
-        val address = (result!!.address() as java.net.InetSocketAddress)
+        val address = (result!!.address() as InetSocketAddress)
         assertEquals("proxy.example.com", address.hostString)
         assertEquals(8080, address.port)
     }
