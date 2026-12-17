@@ -3,7 +3,6 @@ package com.swisscom.health.des.cdr.client.config
 import com.swisscom.health.des.cdr.client.common.DTOs
 import com.swisscom.health.des.cdr.client.handler.ConfigValidationService
 import io.github.oshai.kotlinlogging.KotlinLogging
-import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import java.net.InetSocketAddress
@@ -39,7 +38,6 @@ internal class ProxyBeansConfig {
     }
 
     @Bean
-    @ConditionalOnExpression($$"'${client.proxy-config.url:}' != ''")
     fun proxy(config: CdrClientConfig, configValidationService: ConfigValidationService): Proxy? {
         val proxyConfig = config.proxyConfig
         return when {
@@ -94,9 +92,9 @@ internal class ProxyBeansConfig {
     }
 
     @Bean
-    @ConditionalOnExpression($$"'${client.proxy-config.url:}' != '' and '${client.proxy-config.username:}' != '' and '${client.proxy-config.password:}' != ''")
     fun proxyCredentials(config: CdrClientConfig): ProxyCredentials? =
         when {
+            config.proxyConfig.url.value.isEmpty() -> null
             config.proxyConfig.username.value.isBlank() || config.proxyConfig.password.value.isBlank() -> {
                 logger.debug { "No proxy credentials configured" }
                 null

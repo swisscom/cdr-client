@@ -118,7 +118,9 @@ internal class ConfigurationWriter(
             if (validationErrors.isNotEmpty()) {
                 UpdateResult.Failure(validationErrors)
             } else {
-                val updatableItems: List<UpdatableConfigurationItem> = collectUpdatableConfigurationItems(currentConfig, newConfig)
+                val configToPersist = withoutRetainedProxyPasswordForNewProxy(newConfig)
+
+                val updatableItems: List<UpdatableConfigurationItem> = collectUpdatableConfigurationItems(currentConfig, configToPersist)
                 logger.trace { "Updatable configuration items found: '$updatableItems'" }
 
                 updatableItems
@@ -405,6 +407,20 @@ internal class ConfigurationWriter(
                     .filterIsInstance<PropertyNameAware>()
                     .toList()
             }
+        }
+
+    /**
+     * The proxy password is masked in the UI; a masked password sent together with a new proxy URL must not
+     * forward the stored credentials to the new proxy.
+     */
+    private fun withoutRetainedProxyPasswordForNewProxy(newConfig: CdrClientConfig): CdrClientConfig =
+        if (
+            newConfig.proxyConfig.url != currentConfig.proxyConfig.url &&
+            newConfig.proxyConfig.password == ProxyPassword.MASKED_PASSWORD
+        ) {
+            newConfig.copy(proxyConfig = newConfig.proxyConfig.copy(password = ProxyPassword.NO_PASSWORD))
+        } else {
+            newConfig
         }
 
     private fun validate(config: CdrClientConfig): Map<String, ValidationMessageKey> {

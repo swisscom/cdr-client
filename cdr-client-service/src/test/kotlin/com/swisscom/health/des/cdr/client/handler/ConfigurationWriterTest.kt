@@ -412,21 +412,29 @@ class ConfigurationWriterTest {
     }
 
     @Test
-    fun `changing client proxy-url is applied and persisted`() {
-        // Prepare a temp YAML config file with initial proxy-config
+    fun `changing client proxy URL clears a retained masked password`() {
         val configFile = tempConfigDir.resolve("proxy_url_test.yaml").apply {
             createFile()
             writeText(
                 """
                 client:
                   proxy-config:
-                    url: ""
-                    username: ""
-                    password: ""
+                    url: "http://proxy.example.com:8080"
+                    username: "proxy-user"
+                    password: "retained-secret"
                   file-synchronization-enabled: true
                 """.trimIndent()
             )
         }
+        val currentConfig = config.copy(
+            proxyConfig = ProxyConfig(
+                url = ProxyUrl("http://proxy.example.com:8080"),
+                username = ProxyUsername("proxy-user"),
+                password = ProxyPassword("retained-secret"),
+            )
+        )
+        configurationWriter = ConfigurationWriter(currentConfig, applicationContext, configValidationService)
+
         val propOrigin = mockk<TextResourceOrigin>()
         val fileSystemResource = FileSystemResource(configFile)
         every { propOrigin.resource } returns fileSystemResource
@@ -449,17 +457,23 @@ class ConfigurationWriterTest {
         val propertySources = MutablePropertySources().apply { addLast(propSource) }
         every { applicationContext.environment.propertySources } returns propertySources
 
-        // Change the proxy-url
-        val newProxyUrl = "http://proxy.example.com:8080"
-        val updatedConfig = config.copy(proxyConfig = ProxyConfig(url = ProxyUrl(newProxyUrl), username = ProxyUsername(""), password = ProxyPassword("")))
+        val newProxyUrl = "http://untrusted.example.net:8080"
+        val updatedConfig = currentConfig.copy(
+            proxyConfig = ProxyConfig(
+                url = ProxyUrl(newProxyUrl),
+                username = ProxyUsername("proxy-user"),
+                password = ProxyPassword.MASKED_PASSWORD,
+            )
+        )
         val result = configurationWriter.updateClientServiceConfiguration(updatedConfig)
 
         assertInstanceOf<ConfigurationWriter.UpdateResult.Success>(result) { "Expected Success, but got $result" }
 
-        // Verify the YAML file was updated
         val yaml = YAMLMapper().readTree(configFile.inputStream())
-        val writtenProxyUrl = yaml.get("client").get("proxy-config").get("url").asString()
+        val proxyConfig = yaml.get("client").get("proxy-config")
+        val writtenProxyUrl = proxyConfig.get("url").asString()
         assertEquals(newProxyUrl, writtenProxyUrl)
+        assertEquals("", proxyConfig.get("password").asString())
     }
 
     companion object {
